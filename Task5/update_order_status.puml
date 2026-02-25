@@ -1,0 +1,15 @@
+@startuml
+actor Operator
+participant MES_API
+database MES_DB
+participant Redis
+
+Operator -> MES_API : PATCH /orders/{id}/status
+MES_API -> MES_DB : UPDATE order
+MES_DB --> MES_API : OK
+
+MES_API -> Redis : DEL orders:*
+MES_API -> Redis : DEL order:{id}
+
+MES_API --> Operator : OK
+@enduml
