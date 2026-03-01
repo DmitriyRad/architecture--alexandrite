@@ -1,0 +1,48 @@
+@startuml
+title Обновление статуса заказа через брокер сообщений + инвалидация/обновление кэша
+
+actor ExternalSystem as Ext
+participant "MES API" as API
+queue "Broker (RabbitMQ)" as Broker
+database "MES DB" as DB
+participant "Redis Cache" as Cache
+
+== Публикация события об изменении статуса ==
+Ext -> API : PATCH /orders/{id}/status (или внутреннее действие оператора)
+API -> DB : UPDATE orders SET status=new_status WHERE id=order_id
+DB --> API : OK
+
+API -> Broker : PUBLISH OrderStatusChanged (order_id, new_status, message_id, trace_id)
+Broker --> API : ACK
+
+== Обработка события (консьюмер) ==
+Broker -> API : DELIVER OrderStatusChanged (order_id, new_status, message_id)
+
+note over API
+Консьюмер идемпотентный:
+- проверяет message_id
+- повторная обработка безопасна
+end note
+
+API -> DB : UPSERT/UPDATE order_status_history + подтверждение актуального статуса
+DB --> API : OK
+
+== Инвалидация / обновление кэша ==
+API -> Cache : DEL order:{order_id}
+API -> Cache : DEL orders:list:status:{old_status} DEL orders:list:status:{new_status}
+note over Cache
+Инвалидация списков может быть:
+1) точечная по статусам
+2) по версии ключей
+3) wildcard по namespace (крайний случай)
+end note
+
+opt Быстрое прогревание (опционально)
+API -> DB : SELECT order WHERE id=order_id
+DB --> API : order
+API -> Cache : SET order:{order_id} (TTL)
+end opt
+
+API --> Broker : ACK (message processed)
+
+@enduml

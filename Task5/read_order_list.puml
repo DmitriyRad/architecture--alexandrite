@@ -1,0 +1,19 @@
+@startuml
+actor Operator
+participant MES_API
+participant Redis
+database MES_DB
+
+Operator -> MES_API : GET /orders?status=NEW
+MES_API -> Redis : GET orders:NEW
+
+alt Cache hit
+    Redis --> MES_API : orders list
+else Cache miss
+    MES_API -> MES_DB : SELECT orders
+    MES_DB --> MES_API : result
+    MES_API -> Redis : SET orders:NEW (TTL)
+end
+
+MES_API --> Operator : orders list
+@enduml
